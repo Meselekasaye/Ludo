@@ -1,0 +1,353 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          ('email_verified' in request.auth.token) &&
+          ('email' in request.auth.token) &&
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'mtsige1@gmail.com'
+        )
+      );
+    }
+
+    function isValidPlan(plan) {
+      return plan in ['', '1_month', '3_month', '12_month'];
+    }
+
+    function isValidPaidPlan(plan, amountEtb) {
+      return (plan == '1_month' && amountEtb == 200) ||
+             (plan == '3_month' && amountEtb == 600) ||
+             (plan == '12_month' && amountEtb == 1000);
+    }
+
+    function matchesAuthEmail(email) {
+      return !('email' in request.auth.token) || email == request.auth.token.email;
+    }
+
+    function isValidAccountPremiumState(premium, plan, endMs) {
+      return (premium == false && plan == '' && endMs == 0) ||
+             (premium == true && plan in ['1_month', '3_month', '12_month'] && endMs > 0);
+    }
+
+    function isValidProfilePremiumState(premium, plan, startMs, endMs) {
+      return (premium == false && plan == '' && startMs == 0 && endMs == 0) ||
+             (premium == true && plan in ['1_month', '3_month', '12_month'] && startMs >= 0 && endMs > startMs);
+    }
+
+    function isValidOptionalPhoto(data, key) {
+      return !(key in data) || (data[key] is string && data[key].size() <= 180000);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserAccount(data, userId) {
+      return data.userId == userId &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 120 &&
+             data.displayName is string && data.displayName.size() <= 80 &&
+             data.premium is bool &&
+             data.premiumPlan is string && isValidPlan(data.premiumPlan) &&
+             data.premiumEndMs is int && data.premiumEndMs >= 0 &&
+             isValidAccountPremiumState(data.premium, data.premiumPlan, data.premiumEndMs) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+             data.age is int && data.age >= 18 && data.age <= 99 &&
+             data.gender is string && data.gender in ['female', 'male', 'other'] &&
+             data.lookingFor is string && data.lookingFor in ['everyone', 'female', 'male'] &&
+             data.city is string && data.city.size() >= 1 && data.city.size() <= 60 &&
+             data.bio is string && data.bio.size() <= 300 &&
+             data.photos is list && data.photos.size() <= 4 &&
+               (data.photos.size() == 0 || (data.photos[0] is string && data.photos[0].size() <= 180000)) &&
+             data.interests is list && data.interests.size() <= 8 &&
+               (data.interests.size() == 0 || (data.interests[0] is string && data.interests[0].size() <= 32)) &&
+             data.language is string && data.language in ['en', 'am'] &&
+             data.premium is bool &&
+             data.premiumPlan is string && isValidPlan(data.premiumPlan) &&
+             data.premiumStartMs is int && data.premiumStartMs >= 0 &&
+             data.premiumEndMs is int && data.premiumEndMs >= 0 &&
+             isValidProfilePremiumState(data.premium, data.premiumPlan, data.premiumStartMs, data.premiumEndMs) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSwipe(data, swipeId) {
+      return data.fromUid is string && data.fromUid.size() <= 128 &&
+             data.toUid is string && data.toUid.size() <= 128 &&
+             data.fromUid != data.toUid &&
+             swipeId == data.fromUid + '_' + data.toUid &&
+             data.action is string && data.action in ['like', 'pass', 'super_like'] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMatch(data, matchId) {
+      return data.memberUids is list && data.memberUids.size() == 2 &&
+             data.memberUids[0] is string && data.memberUids[1] is string &&
+             data.userAId is string && data.userAId == data.memberUids[0] &&
+             data.userBId is string && data.userBId == data.memberUids[1] &&
+             data.userAId < data.userBId &&
+             matchId == data.userAId + '_' + data.userBId &&
+             data.userAName is string && data.userAName.size() >= 1 && data.userAName.size() <= 60 &&
+             data.userBName is string && data.userBName.size() >= 1 && data.userBName.size() <= 60 &&
+             isValidOptionalPhoto(data, 'userAPhoto') &&
+             isValidOptionalPhoto(data, 'userBPhoto') &&
+             data.lastMessage is string && data.lastMessage.size() <= 500 &&
+             data.lastSenderId is string && data.lastSenderId in data.memberUids &&
+             isValidTimestamp(data.lastMessageAt) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data, matchId) {
+      return data.matchId == matchId &&
+             data.senderId is string && data.senderId.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.senderId in data.memberUids &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPremiumRequest(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.plan is string && isValidPaidPlan(data.plan, data.amountEtb) &&
+             data.amountEtb is int &&
+             data.telebirrRef is string && data.telebirrRef.size() >= 4 && data.telebirrRef.size() <= 40 &&
+             data.status is string && data.status in ['pending', 'approved', 'rejected'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- 1. Private Account Records (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'premium', 'premiumPlan', 'premiumEndMs', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'premium', 'premiumPlan', 'premiumEndMs', 'createdAt', 'updatedAt']) &&
+                       isValidUserAccount(incoming(), userId) &&
+                       matchesAuthEmail(incoming().email) &&
+                       incoming().premium == false &&
+                       incoming().premiumPlan == '' &&
+                       incoming().premiumEndMs == 0;
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['premium', 'premiumPlan', 'premiumEndMs', 'displayName', 'updatedAt'])) ||
+                         (isOwner(userId) &&
+                           matchesAuthEmail(incoming().email) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt'])) ||
+                         (isOwner(userId) &&
+                           existing().premium == true &&
+                           existing().premiumEndMs > 0 &&
+                           request.time.toMillis() > existing().premiumEndMs &&
+                           incoming().premium == false &&
+                           incoming().premiumPlan == '' &&
+                           incoming().premiumEndMs == 0 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['premium', 'premiumPlan', 'premiumEndMs', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 2. Public Discovery Profiles (No PII) ---
+    match /profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'age', 'gender', 'lookingFor', 'city', 'bio', 'photos', 'interests', 'language', 'premium', 'premiumPlan', 'premiumStartMs', 'premiumEndMs', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'age', 'gender', 'lookingFor', 'city', 'bio', 'photos', 'interests', 'language', 'premium', 'premiumPlan', 'premiumStartMs', 'premiumEndMs', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().premium == false &&
+                       incoming().premiumPlan == '' &&
+                       incoming().premiumStartMs == 0 &&
+                       incoming().premiumEndMs == 0;
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['premium', 'premiumPlan', 'premiumStartMs', 'premiumEndMs', 'updatedAt'])) ||
+                         (isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'age', 'gender', 'lookingFor', 'city', 'bio', 'photos', 'interests', 'language', 'updatedAt'])) ||
+                         (isOwner(userId) &&
+                           existing().premium == true &&
+                           existing().premiumEndMs > 0 &&
+                           request.time.toMillis() > existing().premiumEndMs &&
+                           incoming().premium == false &&
+                           incoming().premiumPlan == '' &&
+                           incoming().premiumStartMs == 0 &&
+                           incoming().premiumEndMs == 0 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['premium', 'premiumPlan', 'premiumStartMs', 'premiumEndMs', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // --- 3. Admin Role Markers (Read-only from clients) ---
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && isOwner(adminId);
+      allow list, create, update, delete: if false;
+    }
+
+    // --- 4. Swipes / Likes ---
+    match /swipes/{swipeId} {
+      allow get: if isSignedIn() && isValidId(swipeId) &&
+                    (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && existing().fromUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(swipeId) &&
+                       incoming().keys().hasAll(['fromUid', 'toUid', 'action', 'createdAt']) &&
+                       incoming().keys().hasOnly(['fromUid', 'toUid', 'action', 'createdAt']) &&
+                       isValidSwipe(incoming(), swipeId) &&
+                       incoming().fromUid == request.auth.uid &&
+                       exists(/databases/$(database)/documents/profiles/$(incoming().toUid));
+
+      allow update: if isSignedIn() &&
+                       isValidId(swipeId) &&
+                       isValidSwipe(incoming(), swipeId) &&
+                       existing().fromUid == request.auth.uid &&
+                       incoming().fromUid == existing().fromUid &&
+                       incoming().toUid == existing().toUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['action']);
+
+      allow delete: if isSignedIn() && isValidId(swipeId) && (existing().fromUid == request.auth.uid || isAdmin());
+    }
+
+    // --- 5. Mutual Matches & Conversations ---
+    match /matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) &&
+                    (request.auth.uid in existing().memberUids || isAdmin());
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(matchId) &&
+                       incoming().keys().hasAll(['memberUids', 'userAId', 'userAName', 'userAPhoto', 'userBId', 'userBName', 'userBPhoto', 'lastMessage', 'lastSenderId', 'lastMessageAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['memberUids', 'userAId', 'userAName', 'userAPhoto', 'userBId', 'userBName', 'userBPhoto', 'lastMessage', 'lastSenderId', 'lastMessageAt', 'createdAt', 'updatedAt']) &&
+                       isValidMatch(incoming(), matchId) &&
+                       request.auth.uid in incoming().memberUids &&
+                       exists(/databases/$(database)/documents/swipes/$(incoming().userAId + '_' + incoming().userBId)) &&
+                       exists(/databases/$(database)/documents/swipes/$(incoming().userBId + '_' + incoming().userAId)) &&
+                       get(/databases/$(database)/documents/swipes/$(incoming().userAId + '_' + incoming().userBId)).data.action in ['like', 'super_like'] &&
+                       get(/databases/$(database)/documents/swipes/$(incoming().userBId + '_' + incoming().userAId)).data.action in ['like', 'super_like'];
+
+      allow update: if isSignedIn() &&
+                       isValidId(matchId) &&
+                       isValidMatch(incoming(), matchId) &&
+                       request.auth.uid in existing().memberUids &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().userAId == existing().userAId &&
+                       incoming().userBId == existing().userBId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'lastMessageAt', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(matchId) && (request.auth.uid in existing().memberUids || isAdmin());
+
+      // --- 6. Real-Time Chat Messages ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(messageId) &&
+                      (request.auth.uid in existing().memberUids || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(matchId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['matchId', 'senderId', 'memberUids', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['matchId', 'senderId', 'memberUids', 'text', 'createdAt']) &&
+                         isValidMessage(incoming(), matchId) &&
+                         incoming().senderId == request.auth.uid &&
+                         exists(/databases/$(database)/documents/matches/$(matchId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/matches/$(matchId)).data.memberUids &&
+                         incoming().memberUids == get(/databases/$(database)/documents/matches/$(matchId)).data.memberUids;
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(messageId);
+      }
+    }
+
+    // --- 7. Telebirr Premium Activation Requests ---
+    match /premium_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+                    (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().keys().hasAll(['userId', 'userName', 'plan', 'amountEtb', 'telebirrRef', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'plan', 'amountEtb', 'telebirrRef', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidPremiumRequest(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending';
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidPremiumRequest(incoming()) &&
+                       isAdmin() &&
+                       existing().status == 'pending' &&
+                       incoming().userId == existing().userId &&
+                       incoming().plan == existing().plan &&
+                       incoming().amountEtb == existing().amountEtb &&
+                       incoming().telebirrRef == existing().telebirrRef &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().status in ['approved', 'rejected'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+  }
+}

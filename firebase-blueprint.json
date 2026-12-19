@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account metadata including PII (email) and premium summary, readable only by the owner or an admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the account owner." },
+        "email": { "type": "string", "format": "email", "description": "Owner email address (PII)." },
+        "displayName": { "type": "string", "description": "Display name shown in admin user list." },
+        "premium": { "type": "boolean", "description": "Whether premium subscription is active." },
+        "premiumPlan": { "type": "string", "enum": ["", "1_month", "3_month", "12_month"], "description": "Active premium plan identifier." },
+        "premiumEndMs": { "type": "integer", "description": "Premium expiry epoch timestamp in milliseconds (0 when inactive)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "email", "displayName", "premium", "premiumPlan", "premiumEndMs", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public discovery card shown in matching feed (contains no email or phone PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "name": { "type": "string", "description": "Display name (2..60 chars)." },
+        "age": { "type": "integer", "description": "Age in years (18..99)." },
+        "gender": { "type": "string", "enum": ["female", "male", "other"] },
+        "lookingFor": { "type": "string", "enum": ["everyone", "female", "male"] },
+        "city": { "type": "string", "description": "City or diaspora location (1..60 chars)." },
+        "bio": { "type": "string", "description": "Short biography (0..300 chars)." },
+        "photos": { "type": "array", "description": "Up to 4 HTTPS photo URLs or compact compressed JPEG data URIs." },
+        "interests": { "type": "array", "description": "Up to 8 interest labels." },
+        "language": { "type": "string", "enum": ["en", "am"] },
+        "premium": { "type": "boolean" },
+        "premiumPlan": { "type": "string", "enum": ["", "1_month", "3_month", "12_month"] },
+        "premiumStartMs": { "type": "integer", "description": "Premium start epoch timestamp in milliseconds." },
+        "premiumEndMs": { "type": "integer", "description": "Premium end epoch timestamp in milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "name", "age", "gender", "lookingFor", "city", "bio", "photos", "interests", "language", "premium", "premiumPlan", "premiumStartMs", "premiumEndMs", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Marker document granting admin access for premium activation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId"]
+    },
+    "Swipe": {
+      "title": "Swipe",
+      "description": "Directional swipe/like decision between two users with deterministic ID {fromUid}_{toUid}.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string" },
+        "toUid": { "type": "string" },
+        "action": { "type": "string", "enum": ["like", "pass", "super_like"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "toUid", "action", "createdAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Mutual match conversation thread with deterministic ID {uidMin}_{uidMax}.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "Sorted list of exactly two member UIDs." },
+        "userAId": { "type": "string" },
+        "userAName": { "type": "string" },
+        "userAPhoto": { "type": "string", "description": "Denormalized first photo thumbnail or URL for userA to avoid reading all /profiles in Matches." },
+        "userBId": { "type": "string" },
+        "userBName": { "type": "string" },
+        "userBPhoto": { "type": "string", "description": "Denormalized first photo thumbnail or URL for userB to avoid reading all /profiles in Matches." },
+        "lastMessage": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "userAId", "userAName", "userAPhoto", "userBId", "userBName", "userBPhoto", "lastMessage", "lastSenderId", "lastMessageAt", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time chat message belonging to a mutual match thread.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "senderId", "memberUids", "text", "createdAt"]
+    },
+    "PremiumRequest": {
+      "title": "PremiumRequest",
+      "description": "User-submitted Telebirr payment reference for admin verification and premium activation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "plan": { "type": "string", "enum": ["1_month", "3_month", "12_month"] },
+        "amountEtb": { "type": "integer", "enum": [200, 600, 1000] },
+        "telebirrRef": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "plan", "amountEtb", "telebirrRef", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private account record (contains email PII) restricted to owner and admin."
+    },
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public dating discovery profiles (no PII) readable by authenticated users."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin allowlist markers."
+    },
+    "/swipes/{swipeId}": {
+      "schema": { "$ref": "#/entities/Swipe" },
+      "description": "Like/pass actions keyed by {fromUid}_{toUid}."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Mutual match chat threads keyed by sorted {uidA}_{uidB}."
+    },
+    "/matches/{matchId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time messages inside a match thread with denormalized memberUids."
+    },
+    "/premium_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/PremiumRequest" },
+      "description": "Telebirr payment references pending admin review."
+    }
+  }
+}
